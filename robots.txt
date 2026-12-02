@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://verbos.edisonspanish.com/sitemap.xml
