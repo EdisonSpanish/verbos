@@ -279,3 +279,35 @@ input.en-frase:focus{outline:none;border-bottom-color:var(--pizarra);background:
 @media (max-width:34rem){.cj-grid{grid-template-columns:1fr}.cj-pers{flex-basis:5.2rem}.cj-zv{font-size:1.3rem}}
 @media (max-width:34rem){.cj-chip{font-size:.95rem;min-height:36px;padding:.1rem .7rem}.cj-chips{gap:.3rem}.conj-app{padding:.7rem .7rem .8rem}}
 .cj-fila .forma-btn{justify-content:flex-start;gap:0}.cj-fila .forma-btn .ico{margin-left:auto}
+
+/* Gráfico de conjugación en la Quick note */
+.graf-conj{margin:1rem 0 0;padding:.7rem .8rem .8rem;border-radius:12px;background:rgba(255,255,255,.55);box-shadow:inset 0 0 0 1px rgba(47,66,84,.12)}
+.graf-conj+.graf-conj{margin-top:.7rem}
+.graf-cuerpo{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem}
+.graf-fuente{display:flex;flex-direction:column;align-items:center;gap:.15rem;min-width:7.5rem;flex:0 0 auto}
+.graf-pieza{font-family:var(--titulo);font-size:1.7rem;line-height:1;font-weight:700;display:inline-flex;align-items:baseline;letter-spacing:.01em}
+.graf-raiz{color:var(--tinta)}
+.graf-inf{color:var(--suave);font-weight:600;text-decoration:line-through;text-decoration-thickness:2.5px;text-decoration-color:var(--mal);opacity:.85;margin-left:.05rem}
+.graf-nombre{font-size:.9rem;color:var(--suave);font-style:italic}
+.graf-pat{font-size:.82rem;font-weight:700;color:var(--nivel);background:var(--nivel-lavado);border-radius:999px;padding:.1rem .55rem}
+/* Una sola cuadrícula para las 5 filas: así las terminaciones quedan alineadas */
+.graf-rams{list-style:none;margin:0;padding:0;flex:1 1 16rem;display:grid;grid-template-columns:2rem minmax(6.5rem,1fr) 4.2rem auto;column-gap:.4rem;row-gap:.28rem;align-items:center}
+.graf-ram{display:contents}
+.graf-flecha{color:var(--nivel);display:inline-flex;align-items:center;justify-content:center;min-height:2rem}
+.graf-flecha svg{display:block}
+.graf-pr{font-size:.88rem;color:var(--suave);line-height:1.2;min-width:0}
+.graf-t{font-family:var(--titulo);font-weight:700;font-size:1.12rem;color:var(--nivel);white-space:nowrap}
+.graf-res{font-size:1.02rem;font-weight:600;color:var(--tinta);white-space:nowrap}
+.graf-res .graf-pro{color:var(--suave);font-weight:600}
+.graf-res .graf-r{color:var(--tinta)}
+.graf-res .graf-e{color:var(--nivel);font-weight:700}
+.graf-ram.cambio .graf-r,.graf-ram.yo .graf-r{color:var(--nivel-osc);font-weight:700;box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--nivel) 55%,transparent)}
+@media (max-width:34rem){
+  .graf-cuerpo{flex-direction:column;align-items:stretch;gap:.45rem}
+  .graf-fuente{min-width:0}
+  .graf-pieza{font-size:1.55rem}
+  .graf-flecha{transform:rotate(90deg)}
+  .graf-rams{grid-template-columns:1.5rem minmax(0,1fr) 4.2rem auto;column-gap:.3rem}
+  .graf-t{font-size:1.05rem}
+  .graf-res{font-size:.98rem}
+}
