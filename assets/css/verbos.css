@@ -291,7 +291,7 @@ input.en-frase:focus{outline:none;border-bottom-color:var(--pizarra);background:
 .graf-nombre{font-size:.9rem;color:var(--suave);font-style:italic}
 .graf-pat{font-size:.82rem;font-weight:700;color:var(--nivel);background:var(--nivel-lavado);border-radius:999px;padding:.1rem .55rem}
 /* Una sola cuadrícula para las 5 filas: así las terminaciones quedan alineadas */
-.graf-rams{list-style:none;margin:0;padding:0;flex:1 1 16rem;display:grid;grid-template-columns:2rem minmax(6.5rem,1fr) 4.2rem auto;column-gap:.4rem;row-gap:.28rem;align-items:center}
+.graf-rams{list-style:none;margin:0;padding:0;flex:1 1 16rem;display:grid;grid-template-columns:2rem minmax(6.5rem,1fr) minmax(4.2rem,auto) auto;column-gap:.4rem;row-gap:.28rem;align-items:center}
 .graf-ram{display:contents}
 .graf-flecha{color:var(--nivel);display:inline-flex;align-items:center;justify-content:center;min-height:2rem}
 .graf-flecha svg{display:block}
@@ -307,7 +307,16 @@ input.en-frase:focus{outline:none;border-bottom-color:var(--pizarra);background:
   .graf-fuente{min-width:0}
   .graf-pieza{font-size:1.55rem}
   .graf-flecha{transform:rotate(90deg)}
-  .graf-rams{grid-template-columns:1.5rem minmax(0,1fr) 4.2rem auto;column-gap:.3rem}
+  .graf-rams{grid-template-columns:1.5rem minmax(0,1fr) minmax(4.2rem,auto) auto;column-gap:.3rem}
   .graf-t{font-size:1.05rem}
   .graf-res{font-size:.98rem}
 }
+
+/* niveles A2–B2: uso, formas en -se, fichas con matiz de uso */
+.conj-uso{font-size:.8em;font-weight:600;color:var(--suave);font-family:var(--cuerpo,inherit)}
+.forma-btn.se{border-left-style:dashed}
+.forma-btn .etq{font-size:.72rem;font-weight:700;color:var(--suave);background:rgba(47,66,84,.08);border-radius:999px;padding:0 .4rem;margin-left:.4rem}
+.cj-chip .cj-uso{display:block;font-size:.72rem;font-weight:600;opacity:.8;line-height:1.15;margin-top:.05rem}
+.cj-chip:has(.cj-uso){border-radius:14px;padding:.2rem .8rem;text-align:left}
+.cj-zu{font-size:.88rem;font-weight:700;color:var(--nivel);background:var(--nivel-lavado);border-radius:999px;padding:.05rem .6rem}
+.graf-nuevo{color:var(--nivel);font-weight:700;margin-left:.05rem}

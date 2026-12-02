@@ -323,14 +323,15 @@
     if (V.length > 1) {
       chips.appendChild(h('span', { class: 'lbl', text: 'Pick a verb or drag it →' }));
       V.forEach(function (v, i) {
-        var b = h('button', { type: 'button', class: 'cj-chip' + (v.aux ? ' aux' : ''), lang: 'es', style: '--c:' + v.c, 'aria-pressed': 'false', text: v.v });
+        var b = h('button', { type: 'button', class: 'cj-chip' + (v.aux ? ' aux' : ''), lang: 'es', style: '--c:' + v.c, 'aria-pressed': 'false' });
+        b.appendChild(document.createTextNode(v.v)); if (v.u) b.appendChild(h('small', { class: 'cj-uso', text: v.u }));
         b.setAttribute('data-i', i); chipEls.push(b); chips.appendChild(b); arrastrable(b, i);
       });
       top.appendChild(chips);
     }
     top.appendChild(zona); raiz.appendChild(top);
     var bPr = h('button', { type: 'button', class: 'cj-tab', text: '✍ Practice', 'aria-pressed': 'true' }), bMo = h('button', { type: 'button', class: 'cj-tab', text: '👁 Model', 'aria-pressed': 'false' });
-    var lbT = h('label', { class: 'cj-sw' }), cbT = h('input', { type: 'checkbox' }); cbT.checked = true; lbT.appendChild(cbT); lbT.appendChild(document.createTextNode(' Ending only'));
+    var lbT = h('label', { class: 'cj-sw' }), cbT = h('input', { type: 'checkbox' }); cbT.checked = true; lbT.appendChild(cbT); var txT = h('span', { text: ' Ending only' }); lbT.appendChild(txT);
     var bCh = h('button', { type: 'button', class: 'btn cj-ch', text: 'Check' }), bLi = h('button', { type: 'button', class: 'btn sec cj-ch', text: 'Clear' }), bOi = h('button', { type: 'button', class: 'btn sec cj-ch', text: '▶ Listen to all' });
     var seg = h('div', { class: 'cj-seg', role: 'group', 'aria-label': 'Mode' }, [bPr, bMo]);
     [seg, lbT, bCh, bLi, bOi].forEach(function (e) { barra.appendChild(e); });
@@ -357,12 +358,12 @@
     }
     function pintarZona() {
       var v = verbo(); zona.innerHTML = '';
-      zona.appendChild(h('span', { class: 'cj-zv', lang: 'es', text: v.v })); zona.appendChild(h('small', { lang: 'en', text: v.en + (v.aux ? ' · reference only' : '') }));
+      zona.appendChild(h('span', { class: 'cj-zv', lang: 'es', text: v.v })); if (v.u) zona.appendChild(h('span', { class: 'cj-zu', lang: 'es', text: v.u })); zona.appendChild(h('small', { lang: 'en', text: v.en + (v.aux ? ' · reference only' : '') }));
     }
     function pintar() {
       parar(); var v = verbo(), practica = modo === 'practica'; pintarZona(); grid.innerHTML = ''; ultimo = null;
       var usaTerm = practica && v.term && soloTerm;
-      lbT.hidden = !(practica && v.term); bCh.hidden = bLi.hidden = !practica; bOi.hidden = practica; tecl.hidden = !practica;
+      lbT.hidden = !(practica && v.term); txT.textContent = ' ' + (v.tl || 'Ending only'); bCh.hidden = bLi.hidden = !practica; bOi.hidden = practica; tecl.hidden = !practica;
       v.r.forEach(function (r, k) {
         var fila = h('div', { class: 'cj-fila', 'data-k': k }), id = 'cj-' + uid + '-' + k;
         fila.appendChild(h('label', { class: 'cj-pers', lang: 'es', 'for': id, text: r.l }));
@@ -386,6 +387,10 @@
             var b = h('button', { type: 'button', class: 'forma-btn' + (v.pat ? ' irreg' : ''), lang: 'es', 'aria-label': 'Listen: ' + t, html: cont + '<span class="ico" aria-hidden="true">🔊</span>' });
             b.addEventListener('click', function () { conBoton(b, t); }); b.setAttribute('data-t', t); fila.appendChild(b);
           });
+          (r.s || []).forEach(function (t) {
+            var b = h('button', { type: 'button', class: 'forma-btn se', lang: 'es', 'aria-label': 'Listen: ' + t + ' (-se form)', html: '<span class="raiz">' + esc(t) + '</span><span class="etq" aria-hidden="true">-se</span><span class="ico" aria-hidden="true">🔊</span>' });
+            b.addEventListener('click', function () { conBoton(b, t); }); b.setAttribute('data-t', t); fila.appendChild(b);
+          });
         }
         grid.appendChild(fila);
       });
@@ -396,11 +401,11 @@
     function comprobarFila(f, sonar) {
       var v = verbo(), r = v.r[+f.getAttribute('data-k')], inp = $('input', f), t = inp.value.trim(); limpiarFila(f);
       if (!t) return 'vacio';
-      var x = inp.getAttribute('data-x'), q = { resp: r.f[0], aceptar: r.f.slice(1) }, res = evaluar(x + t, q), est = $('.cj-est', f);
+      var x = inp.getAttribute('data-x'), q = { resp: r.f[0], aceptar: r.f.slice(1).concat(r.s || []) }, res = evaluar(x + t, q), est = $('.cj-est', f);
       f.classList.add(res); est.textContent = res === 'ok' ? '✓' : res === 'casi' ? '≈' : '✗'; est.setAttribute('title', res === 'casi' ? 'Almost! Check the accent' : '');
       if (res === 'casi') { est.textContent = '≈ accent'; est.setAttribute('lang', 'en'); }
       if (res === 'ok') {
-        var buena = r.f.filter(function (b) { return norm(b) === norm(x + t); })[0] || r.f[0], o = $('.cj-oir', f);
+        var buena = r.f.concat(r.s || []).filter(function (b) { return norm(b) === norm(x + t); })[0] || r.f[0], o = $('.cj-oir', f);
         o.setAttribute('data-tts', buena); o.hidden = false; if (sonar) conBoton(o, buena);
       }
       return res;
