@@ -308,6 +308,145 @@
 
   /* ---------- lección ---------- */
   var HECHO = false;
+
+  /* ---------- conjugador compacto: elige un verbo (clic o arrastrar a la zona) y conjuga las 7 personas ahí mismo ---------- */
+  function conjugador() {
+    var raiz = $('[data-conjugador]'), V = DATOS.conj; if (!raiz || !V || !V.length) return;
+    var cur = 0, modo = 'practica', soloTerm = true, ultimo = null, uid = (DATOS.slug || 'l').replace(/[^a-z0-9]/g, '');
+    raiz.innerHTML = '';
+    var det = $('details.todas-tablas'); if (det) det.removeAttribute('open');
+    var top = h('div', { class: 'cj-top' }), chips = h('div', { class: 'cj-chips', role: 'group', 'aria-label': 'Verbs in this lesson', lang: 'en' });
+    var zona = h('div', { class: 'cj-zona', 'aria-live': 'polite' });
+    var barra = h('div', { class: 'cj-barra', lang: 'en' }), grid = h('div', { class: 'cj-grid' }), estado = h('p', { class: 'cj-estado', role: 'status', lang: 'en' });
+    var nota = h('p', { class: 'conj-nota cj-nota', lang: 'en', hidden: '' }), tecl = h('div', { class: 'cj-tecl' });
+    var chipEls = [];
+    if (V.length > 1) {
+      chips.appendChild(h('span', { class: 'lbl', text: 'Pick a verb or drag it →' }));
+      V.forEach(function (v, i) {
+        var b = h('button', { type: 'button', class: 'cj-chip' + (v.aux ? ' aux' : ''), lang: 'es', style: '--c:' + v.c, 'aria-pressed': 'false', text: v.v });
+        b.setAttribute('data-i', i); chipEls.push(b); chips.appendChild(b); arrastrable(b, i);
+      });
+      top.appendChild(chips);
+    }
+    top.appendChild(zona); raiz.appendChild(top);
+    var bPr = h('button', { type: 'button', class: 'cj-tab', text: '✍ Practice', 'aria-pressed': 'true' }), bMo = h('button', { type: 'button', class: 'cj-tab', text: '👁 Model', 'aria-pressed': 'false' });
+    var lbT = h('label', { class: 'cj-sw' }), cbT = h('input', { type: 'checkbox' }); cbT.checked = true; lbT.appendChild(cbT); lbT.appendChild(document.createTextNode(' Ending only'));
+    var bCh = h('button', { type: 'button', class: 'btn cj-ch', text: 'Check' }), bLi = h('button', { type: 'button', class: 'btn sec cj-ch', text: 'Clear' }), bOi = h('button', { type: 'button', class: 'btn sec cj-ch', text: '▶ Listen to all' });
+    var seg = h('div', { class: 'cj-seg', role: 'group', 'aria-label': 'Mode' }, [bPr, bMo]);
+    [seg, lbT, bCh, bLi, bOi].forEach(function (e) { barra.appendChild(e); });
+    raiz.appendChild(barra); raiz.appendChild(grid); raiz.appendChild(estado); raiz.appendChild(nota); raiz.appendChild(tecl);
+
+    /* teclado de tildes que escribe en el último campo usado */
+    var dk = h('div', { class: 'teclado', role: 'group', 'aria-label': 'Accent keys', lang: 'en' }); dk.appendChild(h('span', { class: 'lbl', text: 'Accents:' }));
+    'á é í ó ú ñ ü'.split(' ').forEach(function (c) {
+      var b = h('button', { type: 'button', text: c, 'aria-label': 'Insert ' + c });
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      b.addEventListener('click', function () {
+        var inp = ultimo || $('.cj-fila input', grid); if (!inp) return;
+        var i = inp.selectionStart == null ? inp.value.length : inp.selectionStart, f = inp.selectionEnd == null ? i : inp.selectionEnd;
+        inp.value = inp.value.slice(0, i) + c + inp.value.slice(f); inp.focus(); inp.setSelectionRange(i + 1, i + 1); limpiarFila(inp.closest('.cj-fila'));
+      });
+      dk.appendChild(b);
+    });
+    tecl.appendChild(dk);
+
+    function verbo() { return V[cur]; }
+    function elegir(i, foco) {
+      cur = i; chipEls.forEach(function (b, k) { b.setAttribute('aria-pressed', k === i ? 'true' : 'false'); b.classList.toggle('sel', k === i); });
+      raiz.style.setProperty('--c', V[i].c); pintar(); if (foco) { var f = $('.cj-fila input', grid); if (f) f.focus({ preventScroll: true }); }
+    }
+    function pintarZona() {
+      var v = verbo(); zona.innerHTML = '';
+      zona.appendChild(h('span', { class: 'cj-zv', lang: 'es', text: v.v })); zona.appendChild(h('small', { lang: 'en', text: v.en + (v.aux ? ' · reference only' : '') }));
+    }
+    function pintar() {
+      parar(); var v = verbo(), practica = modo === 'practica'; pintarZona(); grid.innerHTML = ''; ultimo = null;
+      var usaTerm = practica && v.term && soloTerm;
+      lbT.hidden = !(practica && v.term); bCh.hidden = bLi.hidden = !practica; bOi.hidden = practica; tecl.hidden = !practica;
+      v.r.forEach(function (r, k) {
+        var fila = h('div', { class: 'cj-fila', 'data-k': k }), id = 'cj-' + uid + '-' + k;
+        fila.appendChild(h('label', { class: 'cj-pers', lang: 'es', 'for': id, text: r.l }));
+        if (practica) {
+          var campo = h('span', { class: 'cj-campo' });
+          if (usaTerm && r.x) campo.appendChild(h('span', { class: 'cj-pre', lang: 'es', text: r.x }));
+          var inp = h('input', { type: 'text', id: id, lang: 'es', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'next', 'aria-label': r.l + ' · ' + v.v });
+          inp.setAttribute('data-x', usaTerm && r.x ? r.x : '');
+          inp.addEventListener('focus', function () { ultimo = inp; });
+          inp.addEventListener('input', function () { limpiarFila(fila); });
+          inp.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter') return; e.preventDefault(); comprobarFila(fila, true);
+            var sig = grid.querySelectorAll('.cj-fila')[k + 1]; if (sig) { var n = $('input', sig); if (n && !n.value) n.focus(); }
+          });
+          campo.appendChild(inp); fila.appendChild(campo);
+          fila.appendChild(h('span', { class: 'cj-est', 'aria-hidden': 'true' }));
+          var o = h('button', { type: 'button', class: 'cj-oir', hidden: '', 'aria-label': 'Listen', text: '🔊' }); o.addEventListener('click', function () { conBoton(o, o.getAttribute('data-tts')); }); fila.appendChild(o);
+        } else {
+          r.f.forEach(function (t) {
+            var cont = (v.term && r.x && r.f.length === 1 && t.indexOf(r.x) === 0) ? '<span class="raiz">' + esc(r.x) + '</span><span class="term">' + esc(t.slice(r.x.length)) + '</span>' : '<span class="raiz">' + esc(t) + '</span>';
+            var b = h('button', { type: 'button', class: 'forma-btn' + (v.pat ? ' irreg' : ''), lang: 'es', 'aria-label': 'Listen: ' + t, html: cont + '<span class="ico" aria-hidden="true">🔊</span>' });
+            b.addEventListener('click', function () { conBoton(b, t); }); b.setAttribute('data-t', t); fila.appendChild(b);
+          });
+        }
+        grid.appendChild(fila);
+      });
+      estado.textContent = ''; estado.className = 'cj-estado';
+      nota.hidden = !(v.pat && !practica); nota.innerHTML = v.pat ? '<span lang="en">Pattern:</span> <span lang="es">' + esc(v.pat) + '</span>' : '';
+    }
+    function limpiarFila(f) { f.classList.remove('ok', 'casi', 'mal'); var e = $('.cj-est', f); if (e) e.textContent = ''; var o = $('.cj-oir', f); if (o) o.hidden = true; }
+    function comprobarFila(f, sonar) {
+      var v = verbo(), r = v.r[+f.getAttribute('data-k')], inp = $('input', f), t = inp.value.trim(); limpiarFila(f);
+      if (!t) return 'vacio';
+      var x = inp.getAttribute('data-x'), q = { resp: r.f[0], aceptar: r.f.slice(1) }, res = evaluar(x + t, q), est = $('.cj-est', f);
+      f.classList.add(res); est.textContent = res === 'ok' ? '✓' : res === 'casi' ? '≈' : '✗'; est.setAttribute('title', res === 'casi' ? 'Almost! Check the accent' : '');
+      if (res === 'casi') { est.textContent = '≈ accent'; est.setAttribute('lang', 'en'); }
+      if (res === 'ok') {
+        var buena = r.f.filter(function (b) { return norm(b) === norm(x + t); })[0] || r.f[0], o = $('.cj-oir', f);
+        o.setAttribute('data-tts', buena); o.hidden = false; if (sonar) conBoton(o, buena);
+      }
+      return res;
+    }
+    function comprobarTodo() {
+      var n = 0, ok = 0, vac = 0, casi = 0;
+      $$('.cj-fila', grid).forEach(function (f) { var r = comprobarFila(f, false); n++; if (r === 'ok') ok++; else if (r === 'vacio') vac++; else if (r === 'casi') casi++; });
+      estado.className = 'cj-estado ' + (ok === n ? 'ok' : 'mix');
+      estado.textContent = ok === n ? '🎉 All ' + n + ' correct!' : ok + ' of ' + n + ' correct' + (casi ? ' · ' + casi + ' with an accent to fix' : '') + (vac ? ' · ' + vac + ' empty' : '') + '. Fix the red ones and check again.';
+      var mal = $('.cj-fila.mal input, .cj-fila.casi input', grid) || $('.cj-fila:not(.ok) input', grid); if (mal && ok !== n) mal.focus({ preventScroll: true });
+    }
+    bCh.addEventListener('click', comprobarTodo);
+    bLi.addEventListener('click', function () { pintar(); var f = $('.cj-fila input', grid); if (f) f.focus({ preventScroll: true }); });
+    function modoA(m) { modo = m; bPr.setAttribute('aria-pressed', m === 'practica' ? 'true' : 'false'); bMo.setAttribute('aria-pressed', m === 'modelo' ? 'true' : 'false'); pintar(); }
+    bPr.addEventListener('click', function () { modoA('practica'); }); bMo.addEventListener('click', function () { modoA('modelo'); });
+    cbT.addEventListener('change', function () { soloTerm = cbT.checked; pintar(); });
+    bOi.addEventListener('click', function () {
+      var lista = $$('.forma-btn', grid);
+      (function sig(i) { if (i >= lista.length) return; var b = lista[i]; b.classList.add('sonando'); hablar(b.getAttribute('data-t'), function () { b.classList.remove('sonando'); setTimeout(function () { sig(i + 1); }, 250); }); })(0);
+    });
+
+    /* clic = elegir; arrastrar (puntero: ratón, dedo o lápiz) hasta la zona = elegir */
+    function arrastrable(b, i) {
+      var d = null, fantasma = null, sobre = false;
+      function dentro(x, y) { var r = zona.getBoundingClientRect(); return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8; }
+      function fin() { if (fantasma) { fantasma.remove(); fantasma = null; } zona.classList.remove('sobre'); b.classList.remove('arrastrando'); }
+      b.addEventListener('pointerdown', function (e) {
+        if (e.button > 0) return; d = { id: e.pointerId, x: e.clientX, y: e.clientY, mov: false }; sobre = false;
+      });
+      b.addEventListener('pointermove', function (e) {
+        if (!d || e.pointerId !== d.id) return;
+        if (!d.mov) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) return; d.mov = true; try { b.setPointerCapture(e.pointerId); } catch (x) { /* ok */ }
+          fantasma = b.cloneNode(true); fantasma.classList.add('cj-fantasma'); fantasma.removeAttribute('id'); document.body.appendChild(fantasma); b.classList.add('arrastrando'); }
+        fantasma.style.left = e.clientX + 'px'; fantasma.style.top = e.clientY + 'px'; sobre = dentro(e.clientX, e.clientY); zona.classList.toggle('sobre', sobre);
+      });
+      function soltar(e, cancel) {
+        if (!d || e.pointerId !== d.id) return; var mov = d.mov, ok = !cancel && mov && dentro(e.clientX, e.clientY); d = null; fin();
+        if (mov) { b.setAttribute('data-nc', '1'); setTimeout(function () { b.removeAttribute('data-nc'); }, 50); if (ok) elegir(i, true); }
+      }
+      b.addEventListener('pointerup', function (e) { soltar(e, false); }); b.addEventListener('pointercancel', function (e) { soltar(e, true); });
+      b.addEventListener('click', function () { if (b.getAttribute('data-nc')) return; elegir(i, true); });
+      b.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    }
+    elegir(0, false);
+  }
+
   function iniciar() {
     var datos = $('#datos-leccion'); if (!datos || HECHO) { portada(); return; }
     HECHO = true;
@@ -323,6 +462,7 @@
         })(0);
       });
     });
+    conjugador();
     var f = { elegir: ejElegir, emparejar: ejEmparejar, escribir: ejEscribir, escuchar: ejEscuchar, completar: ejCompletar, reto: ejReto };
     $$('article.ejercicio').forEach(function (a) { var k = a.getAttribute('data-ej'); if (f[k]) f[k](a); });
   }
