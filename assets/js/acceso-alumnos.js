@@ -391,7 +391,7 @@
       var caja = modal.firstChild, f = formulario('acceso-modal');
       caja.appendChild(f);
       var p = document.createElement('p'); p.className = 'acceso-cta';
-      p.innerHTML = 'Not a student yet? <a href="' + CLASES + '">Book a trial class</a>';
+      p.innerHTML = 'Not a student yet? <a href="' + CLASES + '#section-5b0a4ba521825">Book a trial class</a>';
       caja.appendChild(p);
       document.body.appendChild(modal);
       conectar(f, cerrar);
