@@ -40,3 +40,14 @@
 .av-marca{position:relative}
 .av-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:480px){.av-grid{grid-template-columns:1fr}.av-card{padding:.8rem .8rem .6rem}}
+
+/* % de avance junto al título en el índice de temas (solo alumno con sesión) */
+.av-pct{display:inline-block;font-size:.78rem;font-weight:700;font-family:var(--titulo,Georgia,serif);color:var(--suave,#4c5d6b);margin-left:.4rem;letter-spacing:.01em;vertical-align:.05em;white-space:nowrap}
+.av-pct.av-ok{color:var(--ok,#2E6B3F)}
+.catalogo strong .av-pct,.temas strong .av-pct,a.tarjeta-u h3 .av-pct{font-weight:700}
+.nav-lista a .av-pct{font-size:.7rem;margin-left:.3rem;color:var(--suave,#4c5d6b)}
+/* con sesión, el % oficial sustituye las marcas locales (verbos / medical) */
+html.av-indice-listo.acceso-con-progreso [data-prog],
+html.av-indice-listo.acceso-con-progreso .tarjeta-u .progreso-u,
+html.av-indice-listo.acceso-con-progreso .tarjeta-u .prog-txt{display:none!important}
+@media (max-width:480px){.av-pct{font-size:.72rem;margin-left:.3rem}}

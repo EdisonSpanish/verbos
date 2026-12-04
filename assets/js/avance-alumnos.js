@@ -21,16 +21,17 @@
   function resumirFilas(filas) {
     var r = {};
     (filas || []).forEach(function (f) {
-      var n = +f.numero; if (!(n >= 1)) return;
-      var k = f.sitio + '|' + f.tema, t = r[k] || (r[k] = {});
-      t[n] = Math.max(t[n] || 0, +f.porcentaje || 0);
+      var k = f.sitio + '|' + f.tema, t = r[k] || (r[k] = { nums: {}, ids: {} });
+      var n = +f.numero, pct = +f.porcentaje || 0;
+      if (n >= 1) t.nums[n] = Math.max(t.nums[n] || 0, pct);
+      if (f.ejercicio) t.ids[String(f.ejercicio)] = Math.max(t.ids[String(f.ejercicio)] || 0, pct);
     });
     return r;
   }
-  /* respuesta del servidor {temas:[{sitio,tema,ej:{numero:%}}]} → el mismo formato */
+  /* respuesta del servidor {temas:[{sitio,tema,ej:{numero:%}}]} → el mismo formato (sin ids) */
   function resumirServidor(temas) {
     var r = {};
-    (temas || []).forEach(function (t) { r[t.sitio + '|' + t.tema] = t.ej || {}; });
+    (temas || []).forEach(function (t) { r[t.sitio + '|' + t.tema] = { nums: t.ej || {}, ids: {} }; });
     return r;
   }
 
@@ -41,13 +42,20 @@
     for (var i = 1; i <= n; i++) r.push(i);
     return r;
   }
-  function estadoTema(reg, n, req) {
-    var need = (req && req.length) ? req.map(Number) : [];
-    if (!need.length) { for (var i = 1; i <= n; i++) need.push(i); }
-    var h = 0;
-    need.forEach(function (num) { if (reg && (reg[num] != null || reg[String(num)] != null)) h++; });
-    var min = Math.max(1, Math.ceil(UMBRAL * need.length - 1e-9));
-    return { hechos: h, n: need.length, estado: h >= min ? 'hecho' : h > 0 ? 'ini' : 'nuevo' };
+  function numsDe(reg) { return (reg && (reg.nums || (!reg.ids ? reg : {}))) || {}; }
+  function estadoTema(reg, n, req, reqIds) {
+    var h = 0, needN = 0;
+    if (reqIds && reqIds.length && reg && reg.ids) {
+      needN = reqIds.length;
+      reqIds.forEach(function (id) { if (reg.ids[id] != null) h++; });
+    } else {
+      var nums = numsDe(reg), need = (req && req.length) ? req.map(Number) : [];
+      if (!need.length) { for (var i = 1; i <= n; i++) need.push(i); }
+      needN = need.length;
+      need.forEach(function (num) { if (nums[num] != null || nums[String(num)] != null) h++; });
+    }
+    var min = Math.max(1, Math.ceil(UMBRAL * needN - 1e-9));
+    return { hechos: h, n: needN, estado: h >= min ? 'hecho' : h > 0 ? 'ini' : 'nuevo' };
   }
 
   function pct(a, b) { return b ? Math.round(100 * a / b * 10) / 10 : 0; }
@@ -57,7 +65,7 @@
     cat.grupos.forEach(function (g) {
       var h = 0, ini = 0, lista = '';
       g.temas.forEach(function (t) {
-        var e = estadoTema(resumen[cat.sitio + '|' + t[0]], t[1], t[3]);
+        var e = estadoTema(resumen[cat.sitio + '|' + t[0]], t[1], t[3], t[4]);
         if (e.estado === 'hecho') h++; else if (e.estado === 'ini') ini++;
         var marca = e.estado === 'hecho' ? '✓' : e.estado === 'ini' ? e.hechos + '/' + e.n : '';
         var txt = e.estado === 'hecho' ? 'done' : e.estado === 'ini' ? 'started: ' + e.hechos + ' of ' + e.n + ' exercises' : 'not started';
@@ -96,23 +104,106 @@
       .then(function (c) { return c && c.grupos ? c : null; }, function () { return null; });
   }
 
+  var CACHE = 'es-avance-historial';
+  function historialFilas() {
+    var E = window.EdisonAcceso, a = E && E.alumno && E.alumno();
+    if (!a || !E.historial) return Promise.reject(new Error('sin-sesion'));
+    try {
+      var c = JSON.parse(sessionStorage.getItem(CACHE) || 'null');
+      if (c && c.correo === a.correo && Array.isArray(c.filas)) return Promise.resolve(c.filas);
+    } catch (e) {}
+    return E.historial().then(function (filas) {
+      try { sessionStorage.setItem(CACHE, JSON.stringify({ correo: a.correo, filas: filas, ts: Date.now() })); } catch (e) {}
+      return filas;
+    });
+  }
+  document.addEventListener('ejercicio:terminado', function () { try { sessionStorage.removeItem(CACHE); } catch (e) {} });
+
+  function sitioActual() {
+    if (window.AVANCE_SITIO) return window.AVANCE_SITIO;
+    var h = (location.hostname || '').split('.')[0], p = +location.port;
+    if (/^(lecturas|gramatica|vocabulario|verbos|medical)$/.test(h)) return h;
+    return ({ 8841: 'lecturas', 8842: 'gramatica', 8843: 'vocabulario', 8844: 'verbos', 8845: 'medical' })[p] || '';
+  }
+
+  /* Selectores del índice de cada sitio. Medical: las tarjetas viven en el bloque cifrado y aparecen tras 'acceso:contenido'. */
+  var LISTA = {
+    lecturas: { item: 'li[data-carpeta]', slug: function (el) { return el.getAttribute('data-carpeta'); }, ancla: 'strong' },
+    gramatica: { item: 'li[data-tema]', slug: function (el) { return el.getAttribute('data-tema'); }, ancla: 'strong' },
+    vocabulario: { item: 'li[data-tema]', slug: function (el) { return el.getAttribute('data-tema'); }, ancla: 'strong' },
+    verbos: { item: 'li[data-tema]', slug: function (el) { return el.getAttribute('data-tema'); }, ancla: 'strong' },
+    medical: { item: 'a.tarjeta-u[href*="unidad-"], .nav-lista a[href*="unidad-"]', slug: function (el) { var m = /unidad-(\d+)/.exec(el.getAttribute('href') || ''); return m ? 'unidad-' + m[1] : ''; }, ancla: 'h3' }
+  };
+
+  function hayListaTemas() {
+    var s = sitioActual(), L = LISTA[s];
+    return !!(L && document.querySelector(L.item));
+  }
+  function mapaTemas(cat) {
+    var m = {};
+    if (cat && cat.grupos) cat.grupos.forEach(function (g) { g.temas.forEach(function (t) { m[t[0]] = t; }); });
+    return m;
+  }
+  function textoPct(e) {
+    if (!e || !e.n || e.hechos <= 0) return '';
+    var p = Math.round(100 * e.hechos / e.n);
+    if (p <= 0) return '';
+    return (p >= 100 || e.estado === 'hecho') ? '✓ 100 %' : (p + ' %');
+  }
+  function ponerPct(ancla, txt, e) {
+    if (!ancla) return;
+    var s = ancla.querySelector(':scope > .av-pct');
+    if (!txt) { if (s) s.remove(); return; }
+    if (!s) { s = document.createElement('span'); s.className = 'av-pct'; ancla.appendChild(s); }
+    s.classList.toggle('av-ok', e.estado === 'hecho' || (e.n && e.hechos >= e.n));
+    s.setAttribute('lang', 'en');
+    s.setAttribute('title', e.hechos + ' of ' + e.n + ' exercises');
+    s.textContent = txt;
+  }
+  function pintarIndice(cat, resumen) {
+    var s = sitioActual(), L = LISTA[s];
+    if (!L || !cat) return;
+    var mapa = mapaTemas(cat), nPintados = 0;
+    document.querySelectorAll(L.item).forEach(function (el) {
+      var slug = L.slug(el), t = mapa[slug]; if (!t) return;
+      var e = estadoTema(resumen[cat.sitio + '|' + slug], t[1], t[3], t[4]);
+      var ancla = el.querySelector(L.ancla) || (el.tagName === 'A' && !el.querySelector('h3') ? el : el.querySelector('a'));
+      if (ancla && ancla.tagName === 'A' && ancla.querySelector('strong')) ancla = ancla.querySelector('strong');
+      ponerPct(ancla, textoPct(e), e);
+      nPintados++;
+    });
+    if (nPintados) document.documentElement.classList.add('av-indice-listo');
+  }
+
+  var datosP = null;
+  function cargarDatos() {
+    var E = window.EdisonAcceso;
+    if (datosP) return datosP;
+    var viaHistorial = function () { return historialFilas().then(resumirFilas); };
+    var filas = (E.avance ? E.avance().then(resumirServidor, viaHistorial) : viaHistorial());
+    datosP = Promise.all([filas].concat(ORDEN.map(cargarCatalogo))).then(function (r) {
+      var cats = {}; ORDEN.forEach(function (s, i) { if (r[i + 1]) cats[s] = r[i + 1]; });
+      return { resumen: r[0], cats: cats };
+    });
+    return datosP;
+  }
+
   function arrancar() {
     var E = window.EdisonAcceso, cajas = document.querySelectorAll('[data-avance]');
-    if (corriendo || !cajas.length || !E || !E.alumno || !E.alumno()) return;
-    corriendo = true;
-    Array.prototype.forEach.call(cajas, function (c) { c.hidden = false; c.innerHTML = '<p class="progreso-nota">Loading your progress by area…</p>'; });
-    var viaHistorial = function () { return E.historial().then(resumirFilas); };      // Apps Script sin la acción «avance» (anterior a v6): últimas 500 filas
-    var filas = E.avance ? E.avance().then(resumirServidor, viaHistorial) : viaHistorial();
-    Promise.all([filas].concat(ORDEN.map(cargarCatalogo))).then(function (r) {
-      var cats = {}; ORDEN.forEach(function (s, i) { if (r[i + 1]) cats[s] = r[i + 1]; });
-      Array.prototype.forEach.call(cajas, function (c) { pintarTodo(c, cats, r[0]); });
+    if (!E || !E.alumno || !E.alumno()) return;
+    if (!cajas.length && !hayListaTemas() && !LISTA[sitioActual()]) return;
+    Array.prototype.forEach.call(cajas, function (c) { if (!c.dataset.avCargando) { c.dataset.avCargando = '1'; c.hidden = false; c.innerHTML = '<p class="progreso-nota">Loading your progress by area…</p>'; } });
+    cargarDatos().then(function (d) {
+      Array.prototype.forEach.call(cajas, function (c) { pintarTodo(c, d.cats, d.resumen); });
+      pintarIndice(d.cats[sitioActual()], d.resumen);
     }).catch(function () {
       Array.prototype.forEach.call(cajas, function (c) { c.innerHTML = '<p class="progreso-nota">Your progress by area could not be loaded right now.</p>'; });
-    }).then(function () { corriendo = false; });
+    });
   }
 
   document.addEventListener('acceso:entrada', arrancar);
+  document.addEventListener('acceso:contenido', arrancar);   // medical: las tarjetas del índice se descifran después
   function iniciar() { if (window.EdisonAcceso && window.EdisonAcceso.listo) window.EdisonAcceso.listo.then(arrancar); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  window.AvanceAlumnos = { estadoTema: estadoTema, requeridosDe: requeridosDe, resumirFilas: resumirFilas, resumirServidor: resumirServidor, UMBRAL: UMBRAL };
+  window.AvanceAlumnos = { estadoTema: estadoTema, requeridosDe: requeridosDe, resumirFilas: resumirFilas, resumirServidor: resumirServidor, historialFilas: historialFilas, UMBRAL: UMBRAL };
 })();
