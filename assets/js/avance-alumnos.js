@@ -92,13 +92,22 @@
     if (actual && orden.indexOf(actual) > 0) { orden.splice(orden.indexOf(actual), 1); orden.unshift(actual); }
     var solo = caja.getAttribute('data-avance') === 'solo';   // variante compacta: solo el área actual
     if (solo) orden = orden.filter(function (s) { return s === actual; });
-    var perdidos = ORDEN.filter(function (s) { return !cats[s]; });
+    var perdidos = permitidos().filter(function (s) { return !cats[s]; });
     caja.innerHTML = '<h2>Your progress by area</h2>' +
       '<p class="progreso-nota">A topic is <b class="av-leyenda-h">done</b> when you finish ' + (UMBRAL >= 1 ? 'all' : 'most') + ' of its exercises' + (UMBRAL >= 1 ? '' : ' (' + Math.round(UMBRAL * 100) + ' %)') + ' and <b class="av-leyenda-i">started</b> after the first one. Speaking exercises (Dilo tú, Mini role-play) don\'t count. Tap a level to see its topics.</p>' +
       '<div class="av-grid">' + orden.map(function (s) { return pintarSitio(cats[s], resumen, s === actual); }).join('') + '</div>' +
       (perdidos.length && !solo ? '<p class="progreso-nota">Some areas could not be loaded right now. Please try again later.</p>' : '');
   }
 
+  /* Acceso por sitio (módulo v3.7-sitios): solo se muestran las áreas a las que el alumno tiene acceso (medical solo si lo tiene en «Sitios»).
+     Con un módulo anterior (sin sitiosListos) se muestran todas, como hasta ahora. PERMITIDOS se fija al cargar los datos. */
+  var PERMITIDOS = null;
+  function permitidos() { return PERMITIDOS || ORDEN; }
+  function sitiosPermitidos() {
+    var E = window.EdisonAcceso;
+    if (!E || !E.sitiosListos) return Promise.resolve(ORDEN.slice());
+    return E.sitiosListos().then(function (l) { return ORDEN.filter(function (s) { return l.indexOf(s) >= 0; }); });
+  }
   function cargarCatalogo(sitio) {
     return fetch((BASE[sitio] || URLS[sitio]) + 'avance-catalogo.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
       .then(function (c) { return c && c.grupos ? c : null; }, function () { return null; });
@@ -181,9 +190,12 @@
     if (datosP) return datosP;
     var viaHistorial = function () { return historialFilas().then(resumirFilas); };
     var filas = (E.avance ? E.avance().then(resumirServidor, viaHistorial) : viaHistorial());
-    datosP = Promise.all([filas].concat(ORDEN.map(cargarCatalogo))).then(function (r) {
-      var cats = {}; ORDEN.forEach(function (s, i) { if (r[i + 1]) cats[s] = r[i + 1]; });
-      return { resumen: r[0], cats: cats };
+    datosP = sitiosPermitidos().then(function (perm) {
+      PERMITIDOS = perm;
+      return Promise.all([filas].concat(perm.map(cargarCatalogo))).then(function (r) {
+        var cats = {}; perm.forEach(function (s, i) { if (r[i + 1]) cats[s] = r[i + 1]; });
+        return { resumen: r[0], cats: cats };
+      });
     });
     return datosP;
   }

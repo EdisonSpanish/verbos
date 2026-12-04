@@ -1,4 +1,4 @@
-/* acceso-alumnos.js v3.5 — login por correo (código de 6 dígitos) o con Google vía Apps Script; contraseña común como respaldo.
+/* acceso-alumnos.js v3.5+sitios — login por correo (código de 6 dígitos) o con Google vía Apps Script; contraseña común como respaldo.
    El Apps Script entrega la llave de contenido y un token de sesión firmado (30 días); con ese token se guardan puntajes y se lee «My progress».
    Base v1: acceso con contraseña para alumnos de Edison Spanish (lecturas, gramática, vocabulario, juegos).
    Mismo archivo en todos los sitios; el build sustituye {"v": 3, "salt": "Sui9BdWdCovUhC7y/GwSyg==", "iter": 310000, "token": {"acceso_cifrado": 1, "alg": "AES-256-GCM", "kdf": "PBKDF2-SHA256+HKDF-SHA256", "s": "6vwvLP32HPlg/0zHuX6/pA==", "iv": "W166qhl7Ql7BcAo+", "ct": "X5zxZT2+N1ToDrUXumTVNTYxVyg8kSQWZaZ/r0OB3Hh61GhfRZt1wA=="}, "tokenTexto": "edisonspanish:alumnos:ok", "sitio": "verbos", "api": "https://script.google.com/macros/s/AKfycbwrhSQuu150FJHnFFG0E-3r8_qLhxOxPXsTzhJ-5judVxl_DnC5jYkxcK38iy7WYKvOGg/exec", "miProgreso": "/mi-progreso/", "google": "1063328099193-0oblkhd73uko57copifh3p6p9iagu47u.apps.googleusercontent.com", "googleMock": false, "compartida": false} (sal global, iteraciones y token de verificación).
@@ -8,11 +8,16 @@
    - Contenido cifrado en la página: <script type="application/x-acceso-cifrado" data-acceso-bloque>{sobre}</script>
      → al desbloquear se sustituye por el HTML descifrado y se lanza el evento 'acceso:contenido'.
    - PDFs: <a data-acceso-pdf="ruta.bin" data-nombre="ficha.pdf"> → se descarga descifrado.
+   +sitios: los sitios BASE (lecturas, gramática, vocabulario, verbos) se abren con la llave común; un sitio ESPECIALIZADO (CFG.llavePropia, p. ej. medical)
+   con su propia llave, que el Apps Script v6-sitios solo entrega a quien lo tiene en la columna «Sitios». Esas llaves y la lista de sitios permitidos
+   van en una cookie aparte (es_alumnos_sitios), así la cookie principal sigue igual y los módulos v3.5 la siguen entendiendo.
+   EdisonAcceso.sitios() → ['lecturas',…,'medical'] o null (aún no se sabe); evento 'acceso:sitios'; <html data-acceso-sitios="…">; [data-solo-sitio="medical"] se oculta si no lo tiene.
    API: window.EdisonAcceso = { pendiente(), desbloqueado(), probar(pw), descifrarJSON(o), descifrarTexto(o), abrir(), salir(), listo } */
 (function () {
   'use strict';
   var CFG = {"v": 3, "salt": "Sui9BdWdCovUhC7y/GwSyg==", "iter": 310000, "token": {"acceso_cifrado": 1, "alg": "AES-256-GCM", "kdf": "PBKDF2-SHA256+HKDF-SHA256", "s": "6vwvLP32HPlg/0zHuX6/pA==", "iv": "W166qhl7Ql7BcAo+", "ct": "X5zxZT2+N1ToDrUXumTVNTYxVyg8kSQWZaZ/r0OB3Hh61GhfRZt1wA=="}, "tokenTexto": "edisonspanish:alumnos:ok", "sitio": "verbos", "api": "https://script.google.com/macros/s/AKfycbwrhSQuu150FJHnFFG0E-3r8_qLhxOxPXsTzhJ-5judVxl_DnC5jYkxcK38iy7WYKvOGg/exec", "miProgreso": "/mi-progreso/", "google": "1063328099193-0oblkhd73uko57copifh3p6p9iagu47u.apps.googleusercontent.com", "googleMock": false, "compartida": false};
   var NOMBRE = 'es_alumnos';
+  var NOMBRE_SITIOS = 'es_alumnos_sitios';
   var DOMINIO = 'edisonspanish.com';
   var INFO = 'edisonspanish-alumnos-v1';
   var CLASES = 'https://www.edisonspanish.com/';
@@ -20,7 +25,7 @@
   var subtle = window.crypto && window.crypto.subtle;
   var llave = null;               // Uint8Array(32) = llave de contenido cuando el alumno está dentro
   var sesion = null;              // {t: token firmado, e: correo, n: nombre, exp} con login por correo/Google; null con la contraseña común
-  var URLS = { lecturas: 'https://lecturas.edisonspanish.com/', gramatica: 'https://gramatica.edisonspanish.com/', vocabulario: 'https://vocabulario.edisonspanish.com/', verbos: 'https://verbos.edisonspanish.com/' };
+  var URLS = { lecturas: 'https://lecturas.edisonspanish.com/', gramatica: 'https://gramatica.edisonspanish.com/', vocabulario: 'https://vocabulario.edisonspanish.com/', verbos: 'https://verbos.edisonspanish.com/', medical: 'https://medical.edisonspanish.com/' };
   var hkdfBase = null;            // CryptoKey HKDF importada de la llave
 
   /* ---------- base64 ---------- */
@@ -29,20 +34,24 @@
 
   /* ---------- almacenamiento compartido ---------- */
   function esDominioPropio() { var h = location.hostname; return h === DOMINIO || h.slice(-(DOMINIO.length + 1)) === '.' + DOMINIO; }
-  function leerGuardada() {
+  function leerGuardada(n) {
+    n = n || NOMBRE;
     if (esDominioPropio()) {
-      var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + NOMBRE + '=([^;]+)'));
+      var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + n + '=([^;]+)'));
       return m ? decodeURIComponent(m[1]) : null;
     }
-    try { return localStorage.getItem(NOMBRE); } catch (e) { return null; }
+    try { return localStorage.getItem(n); } catch (e) { return null; }
   }
-  function guardar(v) {
-    if (esDominioPropio()) document.cookie = NOMBRE + '=' + encodeURIComponent(v) + '; domain=.' + DOMINIO + '; path=/; max-age=2592000; SameSite=Lax; Secure';
-    else try { localStorage.setItem(NOMBRE, v); } catch (e) {}
+  function guardar(v, n) {
+    n = n || NOMBRE;
+    if (esDominioPropio()) document.cookie = n + '=' + encodeURIComponent(v) + '; domain=.' + DOMINIO + '; path=/; max-age=2592000; SameSite=Lax; Secure';
+    else try { localStorage.setItem(n, v); } catch (e) {}
   }
   function borrar() {
-    if (esDominioPropio()) document.cookie = NOMBRE + '=; domain=.' + DOMINIO + '; path=/; max-age=0; SameSite=Lax; Secure';
-    try { localStorage.removeItem(NOMBRE); } catch (e) {}
+    [NOMBRE, NOMBRE_SITIOS].forEach(function (n) {
+      if (esDominioPropio()) document.cookie = n + '=; domain=.' + DOMINIO + '; path=/; max-age=0; SameSite=Lax; Secure';
+      try { localStorage.removeItem(n); } catch (e) {}
+    });
   }
 
   /* ---------- criptografía ---------- */
@@ -107,14 +116,79 @@
     var p = JSON.parse(dec.decode(deB64(String(tok).split('.')[0])));
     return { t: tok, e: p.e, n: p.n || p.e, exp: p.exp };
   }
-  function guardarSesion(cek) { guardar('3.' + aB64(cek ? deB64(cek) : llave) + '.' + (sesion ? sesion.t : '')); }
+  function guardarSesion(cek) { var b = cek ? deB64(cek) : llave; llaveBase = aB64(b); guardar('3.' + llaveBase + '.' + (sesion ? sesion.t : '')); }
+
+  /* ---------- llaves por sitio (Apps Script v6-sitios) ---------- */
+  var extras = null;     // {e: correo de la sesión, k: {sitio: llave}, s: [sitios permitidos] o null si el servidor aún no lo dice}
+  var llaveBase = null;  // llave común (base64url) de la cookie principal
+  function esPropio() { return !!CFG.llavePropia; }
+  function leerExtras() {
+    try { var x = JSON.parse(dec.decode(deB64(leerGuardada(NOMBRE_SITIOS) || ''))); return x && sesion && x.e === sesion.e ? x : null; } catch (e) { return null; }
+  }
+  function guardarExtras(j) {
+    if (!sesion || !j) return;
+    extras = { e: sesion.e, k: j.llaves || {}, s: Object.prototype.toString.call(j.sitios) === '[object Array]' ? j.sitios : null };
+    guardar(aB64(enc.encode(JSON.stringify(extras))), NOMBRE_SITIOS);
+    pintarSitios();
+    document.dispatchEvent(new CustomEvent('acceso:sitios', { detail: { sitios: sitios() } }));
+  }
+  // llaves a probar en ESTE sitio: el especializado prueba primero la suya (y la anterior, durante una rotación) y luego la común (transición)
+  function candidatos(j) {
+    var s = CFG.sitio, l = [];
+    if (esPropio()) {
+      if (j) { if (j.llaves) l.push(j.llaves[s]); if (j.llaves_anteriores) l.push(j.llaves_anteriores[s]); }
+      else if (extras && extras.k) l.push(extras.k[s]);
+    }
+    if (j) l.push(j.cek, j.cek_anterior); else l.push(llaveBase);
+    return l;
+  }
+  function sitios() { return extras && extras.s ? extras.s.slice() : null; }
+  var BASE_SITIOS = ['lecturas', 'gramatica', 'vocabulario', 'verbos'], soloSesion = false;
+  // Promesa con la lista de sitios permitidos: espera (máx. 3 s) a que el servidor la entregue; si no llega (Apps Script anterior, sin red) devuelve solo los base
+  function sitiosListos() {
+    var l = sitios(); if (l) return Promise.resolve(l);
+    return new Promise(function (ok) {
+      var fin = function () { document.removeEventListener('acceso:sitios', al); ok(sitios() || BASE_SITIOS.slice()); }, t = setTimeout(fin, 3000);
+      function al() { clearTimeout(t); fin(); }
+      document.addEventListener('acceso:sitios', al);
+    });
+  }
+  function tieneSitio(s) { var l = sitios(); return l ? l.indexOf(s) >= 0 : null; }
+  function pintarSitios() {
+    var l = sitios(), html = document.documentElement;
+    if (l) html.setAttribute('data-acceso-sitios', l.join(' ')); else html.removeAttribute('data-acceso-sitios');
+    document.querySelectorAll('[data-solo-sitio]').forEach(function (el) { el.hidden = !!(l && l.indexOf(el.getAttribute('data-solo-sitio')) < 0); });
+  }
+  // alumno con sesión válida al que este sitio especializado no le corresponde: se queda con su sesión (abre los demás), aquí ve un aviso
+  function sinSitio() {
+    soloSesion = true; document.documentElement.classList.add('acceso-sin-sitio');
+    var txt = 'Your student account does not include ' + (CFG.nombreSitio || CFG.sitio) + '. If you need it, ask Edison to add it.';
+    document.querySelectorAll('[data-acceso-gate]').forEach(function (g) {
+      if (g.querySelector('.acceso-sin-sitio-aviso')) return;
+      var p = document.createElement('p'); p.className = 'acceso-sin-sitio-aviso'; p.setAttribute('role', 'status'); p.lang = 'en'; p.textContent = txt;
+      p.style.cssText = 'background:#fff4e5;border:1px solid #f0b46b;border-radius:8px;padding:.6em .8em;font-weight:600';
+      g.insertBefore(p, g.firstChild);
+      g.querySelectorAll('.acceso-form, [data-acceso-abrir]').forEach(function (x) { x.hidden = true; x.style.display = 'none'; });
+    });
+    document.querySelectorAll('[data-acceso-salir]').forEach(function (b) { b.hidden = false; b.textContent = '✓ ' + (sesion ? sesion.n : 'Student') + ' · Log out'; });
+    document.querySelectorAll('.acceso-btn[data-acceso-abrir]').forEach(function (b) { b.hidden = true; });
+  }
+  function errSinSitio() { var e = new Error('sin_sitio'); e.sinSitio = true; return e; }
   function entrarConRespuesta(j) {
     if (!j || j.result !== 'success' || !j.cek || !j.token) { var er = new Error((j && j.message) || 'error'); er.detalle = j && j.detalle; return Promise.reject(er); }
     var antes = [llave, hkdfBase, sesion];
-    return probarLlaves([j.cek, j.cek_anterior]).then(function () {
-      sesion = leerToken(j.token); guardarSesion(j.cek);
+    return probarLlaves(candidatos(j)).then(function () {
+      sesion = leerToken(j.token); guardarSesion(j.cek); guardarExtras(j);
       try { localStorage.setItem('es_alumnos_comprobado', String(Date.now())); } catch (e) {}
-    }).catch(function (e) { llave = antes[0]; hkdfBase = antes[1]; sesion = antes[2]; throw e; });
+    }).catch(function (e) {
+      llave = antes[0]; hkdfBase = antes[1]; sesion = antes[2];
+      if (esPropio()) {   // login correcto pero este sitio especializado no abre: se guarda la sesión (abre los sitios base) y aquí se avisa
+        sesion = leerToken(j.token); guardarSesion(j.cek); guardarExtras(j);
+        try { localStorage.setItem('es_alumnos_comprobado', String(Date.now())); } catch (e2) {}
+        if (!(j.sitios && j.sitios.indexOf(CFG.sitio) >= 0)) { sinSitio(); throw errSinSitio(); }
+      }
+      throw e;
+    });
   }
   function pedirCodigo(correo) { return api({ accion: 'codigo', correo: correo, sitio: CFG.sitio }); }
   function validarCodigo(correo, codigo) { return api({ accion: 'verificar', correo: correo, codigo: codigo, sitio: CFG.sitio }).then(entrarConRespuesta); }
@@ -122,9 +196,9 @@
   function comprobarSesion() {      // como mucho cada 1 h al cargar una página; guardar y «My progress» además cierran al instante (ver api)
     if (!sesion) return;
     var ult = 0; try { ult = +localStorage.getItem('es_alumnos_comprobado') || 0; } catch (e) {}
-    if (Date.now() - ult < 3600e3) return;
+    if (Date.now() - ult < 3600e3 && extras) return;      // sin la lista de sitios guardada (sesión de antes de v6-sitios) se pregunta ya
     api({ accion: 'sesion', token: sesion.t, sitio: CFG.sitio }).then(function (j) {      // api() ya cierra la sesión si el alumno fue quitado
-      if (j.result === 'success') { try { localStorage.setItem('es_alumnos_comprobado', String(Date.now())); } catch (e) {} }
+      if (j.result === 'success') { guardarExtras(j); try { localStorage.setItem('es_alumnos_comprobado', String(Date.now())); } catch (e) {} }
     }, function () {});
   }
 
@@ -155,7 +229,7 @@
     });
   }
   function entrar() {
-    marcar(true);
+    marcar(true); pintarSitios();
     return abrirBloques().then(function () { resolverListo(true); document.dispatchEvent(new CustomEvent('acceso:entrada')); });
   }
 
@@ -187,11 +261,11 @@
     llave: 'Your access key is out of date. Reload the page and try again.', google_fetch: 'Google could not verify your sign-in. Please try again, or use your email code.', google_iss: 'Google could not verify your sign-in. Please try again, or use your email code.', google_email: 'Google says this email is not verified. Use your email code instead.', google_exp: 'Your Google sign-in expired. Please try again.',
     token: 'Google could not verify your sign-in. Please try again, or use your email code.', google_token: 'Google could not verify your sign-in. Please try again, or use your email code.',
     google_aud: 'Google could not verify your sign-in. Please try again, or use your email code.', google_config: 'Google sign-in is not available yet. Please use your email code.',
-    revocado: 'This email is no longer on the student list. Ask Edison.', config: 'Something went wrong on our side. Please try again later.', otro: 'Something went wrong. Please try again.' };
+    revocado: 'This email is no longer on the student list. Ask Edison.', sin_sitio: 'You are logged in, but your account does not include this course. Ask Edison to add it.', config: 'Something went wrong on our side. Please try again later.', otro: 'Something went wrong. Please try again.' };
   function conectar(f, alEntrar) {
     if (f.__acceso) return; f.__acceso = true;
     var err = f.querySelector('.acceso-error'), correo = '';
-    var SIN_CODIGO = { codigo: 1, caducado: 1, intentos: 1, limite: 1, clave: 1, correo: 1, red: 1, no_permitido: 1, revocado: 1 };
+    var SIN_CODIGO = { sin_sitio: 1, codigo: 1, caducado: 1, intentos: 1, limite: 1, clave: 1, correo: 1, red: 1, no_permitido: 1, revocado: 1 };
     function error(k, det) {   // los errores técnicos llevan su código entre corchetes (ayuda a diagnosticar; quitar cuando todo funcione)
       err.textContent = (ERRORES[k] || ERRORES.otro) + (SIN_CODIGO[k] ? '' : ' [' + k + (det ? ': ' + det : '') + ']'); err.hidden = false;
     }   // «No connection» solo cuando de verdad falla la red (fetch)
@@ -316,21 +390,30 @@
       } else bytes = deB64(g);               // v1: llave de la contraseña común (cookies actuales)
     } catch (e) { bytes = null; sesion = null; }
     if (!bytes || bytes.length !== 32) { borrar(); marcar(false); resolverListo(false); return; }
-    usarLlave(bytes).then(verificar).catch(function (e) {
+    llaveBase = aB64(bytes); extras = leerExtras();
+    probarLlaves(candidatos(null)).catch(function (e) {
       // la llave guardada ya no abre esta página (llave rotada tras retirar a un alumno): si la sesión sigue vigente, el servidor da la nueva sin que el alumno haga nada
       if (!sesion || !CFG.api) throw e;
       return api({ accion: 'sesion', token: sesion.t, sitio: CFG.sitio }).then(function (j) {      // api() cierra la sesión si el alumno fue quitado (revocado)
         if (!j || j.result !== 'success' || !j.cek) throw new Error('sesion');
-        return probarLlaves([j.cek, j.cek_anterior]).then(function () { guardarSesion(j.cek); });
+        guardarExtras(j);
+        return probarLlaves(candidatos(j)).then(function () { guardarSesion(j.cek); }, function (e2) {
+          if (esPropio()) {   // nunca se borra la sesión común por un sitio especializado
+            guardarSesion(j.cek); llave = hkdfBase = null;
+            var es = errSinSitio(); es.falta = !(j.sitios && j.sitios.indexOf(CFG.sitio) >= 0); throw es;
+          }
+          throw e2;
+        });
       }, function () { var er = new Error('red'); er.red = true; throw er; });
     }).then(entrar).then(comprobarSesion).catch(function (e) {
+      if (e && e.sinSitio) { llave = hkdfBase = null; marcar(false); if (e.falta) sinSitio(); resolverListo(false); return; }
       if (!(e && e.red)) borrar();     // sin conexión no se borra la sesión: al volver la red se recupera sola
       llave = hkdfBase = null; if (!(e && e.red)) sesion = null; marcar(false); resolverListo(false);   // llave rotada sin sesión vigente, o sesión caducada
     });
   }
 
   /* ---------- puntajes y progreso (solo con login por correo o Google) ---------- */
-  function alumno() { return sesion && llave ? { correo: sesion.e, nombre: sesion.n } : null; }
+  function alumno() { return sesion && (llave || soloSesion) ? { correo: sesion.e, nombre: sesion.n } : null; }
   function guardarResultado(r) {
     if (!alumno() || !CFG.api) return Promise.resolve(false);
     var d = { accion: 'progreso', token: sesion.t, sitio: CFG.sitio, fecha: new Date().toISOString() };
@@ -350,7 +433,7 @@
     var d = ev.detail || {};
     if (!alumno()) { if (!llave) aviso('🔑 <a href="#acceso" data-acceso-abrir>Log in</a> to save your score in My progress.'); return; }
     var h1 = document.querySelector('main h1'), seg = location.pathname.split('/').filter(Boolean);
-    guardarResultado({ tema: seg[seg.length - 1] || 'inicio', tema_titulo: h1 ? h1.textContent.trim() : document.title,
+    guardarResultado({ tema: d.tema || seg[seg.length - 1] || 'inicio', tema_titulo: d.tema_titulo || (h1 ? h1.textContent.trim() : document.title),
       ejercicio: d.ejercicio || '', ejercicio_titulo: d.titulo || '', numero: d.numero || 0, aciertos: d.aciertos, total: d.total,
       porcentaje: d.total ? Math.round(100 * d.aciertos / d.total) : 0, total_ejercicios: document.querySelectorAll('article.ejercicio').length,
       detalles: d.detalles || '' }).then(function (ok) { aviso(ok ? '✓ Saved to <a href="' + CFG.miProgreso + '">My progress</a>' : 'Your score could not be saved right now.'); });
@@ -361,10 +444,11 @@
   function fechaCorta(f) { var d = new Date(f); return isNaN(d) ? esc(f) : d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); }
   function pintarProgreso(caja) {
     var cont = caja.querySelector('[data-progreso-cuerpo]');
-    if (!llave) { cont.innerHTML = '<p>Log in with your email to see your scores and your progress.</p><p><button type="button" class="acceso-entrar" data-acceso-abrir>🔑 Log in</button></p>'; return; }
+    if (!llave && !sesion) { cont.innerHTML = '<p>Log in with your email to see your scores and your progress.</p><p><button type="button" class="acceso-entrar" data-acceso-abrir>🔑 Log in</button></p>'; return; }
     if (!sesion) { cont.innerHTML = '<p>You are using the shared class password. To save your scores and see your progress, log out and log in with your email.</p>'; return; }
     cont.innerHTML = '<p>Loading your progress…</p>';
-    historial().then(function (filas) {
+    Promise.all([historial(), sitiosListos()]).then(function (r) {
+      var perm = r[1], filas = r[0].filter(function (f) { return !f.sitio || perm.indexOf(f.sitio) >= 0; });   // solo lo de los sitios a los que tiene acceso
       if (!filas.length) { cont.innerHTML = '<p>Hi ' + esc(sesion.n) + '! You have no saved exercises yet. Finish an exercise in any topic and it will appear here.</p>'; return; }
       filas.sort(function (a, b) { return String(a.fecha) < String(b.fecha) ? -1 : 1; });
       var temas = {}, orden = [];
@@ -385,7 +469,7 @@
         '<h2>Topics</h2><ul class="progreso-temas">';
       orden.slice().reverse().forEach(function (k) {
         var t = temas[k], ids = Object.keys(t.ej), mejor = Math.round(ids.reduce(function (s, i) { return s + t.ej[i].mejor; }, 0) / ids.length);
-        h += '<li><a href="' + esc((URLS[t.sitio] || '/') + t.tema + '/') + '"><strong lang="es">' + esc(t.titulo) + '</strong></a>' +
+        h += '<li><a href="' + esc((URLS[t.sitio] || '/') + t.tema + (t.sitio === 'medical' ? '.html' : '/')) + '"><strong lang="es">' + esc(t.titulo) + '</strong></a>' +
           '<span class="progreso-meta">' + esc(t.sitio) + ' · ' + ids.length + (t.total_ej ? ' / ' + t.total_ej : '') + ' exercises · last ' + fechaCorta(t.ultima) + '</span>' +
           '<span class="progreso-barra" role="img" aria-label="Best score ' + mejor + ' %"><i style="width:' + mejor + '%"></i></span><b class="progreso-pct">' + mejor + ' %</b></li>';
       });
@@ -403,7 +487,7 @@
   window.EdisonAcceso = {
     pendiente: pendiente, desbloqueado: function () { return !!llave; }, probar: probar,
     alumno: alumno, guardarResultado: guardarResultado, historial: historial, pedirCodigo: pedirCodigo, validarCodigo: validarCodigo,
-    descifrarJSON: descifrarJSON, descifrarTexto: descifrarTexto, abrir: abrir, salir: salir, listo: listo,
+    descifrarJSON: descifrarJSON, descifrarTexto: descifrarTexto, abrir: abrir, salir: salir, listo: listo, sitios: sitios, tieneSitio: tieneSitio, sitiosListos: sitiosListos,
     esCifrado: function (o) { return !!(o && o.acceso_cifrado === 1 && o.ct); }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
