@@ -174,6 +174,52 @@
     document.querySelectorAll('.acceso-btn[data-acceso-abrir]').forEach(function (b) { b.hidden = true; });
   }
   function errSinSitio() { var e = new Error('sin_sitio'); e.sinSitio = true; return e; }
+  function pedirSesion() {      // pide llaves + lista de sitios; el timeout solo afecta a la espera, la respuesta tardía sigue aplicándose
+    return api({ accion: 'sesion', token: sesion.t, sitio: CFG.sitio }).then(function (j) {
+      if (!j || j.result !== 'success' || !j.cek) throw new Error('sesion');
+      guardarExtras(j); return j;
+    }, function () { var er = new Error('red'); er.red = true; throw er; });
+  }
+  function usarSesionRemota(j) {
+    return probarLlaves(candidatos(j)).then(function () { guardarSesion(j.cek); }, function (e2) {
+      if (esPropio()) {   // nunca se borra la sesión común por un sitio especializado
+        guardarSesion(j.cek); llave = hkdfBase = null;
+        var es = errSinSitio(); es.falta = !(j.sitios && j.sitios.indexOf(CFG.sitio) >= 0); throw es;
+      }
+      throw e2;
+    });
+  }
+  function mostrarComprobando() {
+    document.documentElement.classList.add('acceso-comprobando');
+    document.querySelectorAll('[data-acceso-gate]').forEach(function (g) {
+      g.querySelectorAll('.acceso-form, [data-acceso-abrir]').forEach(function (x) { x.hidden = true; x.style.display = 'none'; });
+      if (g.querySelector('.acceso-comprobando')) return;
+      var p = document.createElement('p'); p.className = 'acceso-comprobando'; p.setAttribute('role', 'status'); p.lang = 'en';
+      p.textContent = 'Checking your access\u2026';
+      p.style.cssText = 'font-weight:600;color:var(--pizarra,#2F4254);margin:.9rem auto .3rem';
+      g.insertBefore(p, g.querySelector('[data-acceso-form]') || g.querySelector('[data-acceso-hueco]') || null);
+    });
+    document.querySelectorAll('.acceso-btn[data-acceso-abrir]').forEach(function (b) { b.hidden = true; });
+    if (sesion) document.querySelectorAll('[data-acceso-salir]').forEach(function (b) { b.hidden = false; b.textContent = '\u2713 ' + (sesion.n || 'Student') + ' \u00b7 Log out'; });
+  }
+  function quitarComprobando(mostrarForma) {
+    document.documentElement.classList.remove('acceso-comprobando');
+    document.querySelectorAll('p.acceso-comprobando').forEach(function (p) { p.remove(); });
+    if (mostrarForma) document.querySelectorAll('[data-acceso-gate] .acceso-form, [data-acceso-gate] [data-acceso-abrir], .acceso-btn[data-acceso-abrir]').forEach(function (x) { x.hidden = false; x.style.display = ''; });
+  }
+  function avisoRed() {
+    document.documentElement.classList.add('acceso-comprobando');
+    document.querySelectorAll('[data-acceso-gate]').forEach(function (g) {
+      g.querySelectorAll('.acceso-form, [data-acceso-abrir]').forEach(function (x) { x.hidden = true; x.style.display = 'none'; });
+      var p = g.querySelector('p.acceso-comprobando') || document.createElement('p');
+      p.className = 'acceso-comprobando'; p.setAttribute('role', 'status'); p.lang = 'en';
+      p.style.cssText = 'font-weight:600;color:var(--pizarra,#2F4254);margin:.9rem auto .3rem';
+      p.innerHTML = 'We couldn\'t confirm your access right now. <button type="button" class="acceso-link-btn" data-reintentar-acceso>Try again</button>';
+      if (!p.parentNode) g.insertBefore(p, g.querySelector('[data-acceso-form]') || null);
+      var b = p.querySelector('[data-reintentar-acceso]');
+      if (b && !b.__ok) { b.__ok = true; b.addEventListener('click', function () { location.reload(); }); }
+    });
+  }
   function entrarConRespuesta(j) {
     if (!j || j.result !== 'success' || !j.cek || !j.token) { var er = new Error((j && j.message) || 'error'); er.detalle = j && j.detalle; return Promise.reject(er); }
     var antes = [llave, hkdfBase, sesion];
@@ -371,9 +417,6 @@
   }
 
   function iniciar() {
-    document.querySelectorAll('[data-acceso-gate] [data-acceso-hueco]').forEach(function (h, i) {
-      var f = formulario('acceso-gate-' + i); h.parentNode.replaceChild(f, h); conectar(f);
-    });
     document.addEventListener('click', function (ev) {
       var t = ev.target.closest && ev.target.closest('[data-acceso-abrir],[data-acceso-salir],[data-acceso-pdf]');
       if (!t) return;
@@ -382,33 +425,42 @@
       ev.preventDefault(); abrir();
     });
     var g = leerGuardada(), bytes = null;
-    if (!g || !subtle) { marcar(false); resolverListo(false); return; }
-    try {
-      if (g.slice(0, 2) === '3.') {          // v3: llave + token de sesión (vacío con la contraseña común)
-        var p = g.split('.'); bytes = deB64(p[1]);
-        if (p.length > 3) { sesion = leerToken(p.slice(2).join('.')); if (sesion.exp && sesion.exp * 1000 < Date.now()) throw new Error('caducado'); }
-      } else bytes = deB64(g);               // v1: llave de la contraseña común (cookies actuales)
-    } catch (e) { bytes = null; sesion = null; }
-    if (!bytes || bytes.length !== 32) { borrar(); marcar(false); resolverListo(false); return; }
-    llaveBase = aB64(bytes); extras = leerExtras();
-    probarLlaves(candidatos(null)).catch(function (e) {
-      // la llave guardada ya no abre esta página (llave rotada tras retirar a un alumno): si la sesión sigue vigente, el servidor da la nueva sin que el alumno haga nada
-      if (!sesion || !CFG.api) throw e;
-      return api({ accion: 'sesion', token: sesion.t, sitio: CFG.sitio }).then(function (j) {      // api() cierra la sesión si el alumno fue quitado (revocado)
-        if (!j || j.result !== 'success' || !j.cek) throw new Error('sesion');
-        guardarExtras(j);
-        return probarLlaves(candidatos(j)).then(function () { guardarSesion(j.cek); }, function (e2) {
-          if (esPropio()) {   // nunca se borra la sesión común por un sitio especializado
-            guardarSesion(j.cek); llave = hkdfBase = null;
-            var es = errSinSitio(); es.falta = !(j.sitios && j.sitios.indexOf(CFG.sitio) >= 0); throw es;
-          }
-          throw e2;
-        });
-      }, function () { var er = new Error('red'); er.red = true; throw er; });
-    }).then(entrar).then(comprobarSesion).catch(function (e) {
-      if (e && e.sinSitio) { llave = hkdfBase = null; marcar(false); if (e.falta) sinSitio(); resolverListo(false); return; }
+    if (g && subtle) {
+      try {
+        if (g.slice(0, 2) === '3.') {          // v3: llave + token de sesión (vacío con la contraseña común)
+          var p = g.split('.'); bytes = deB64(p[1]);
+          if (p.length > 3) { sesion = leerToken(p.slice(2).join('.')); if (sesion.exp && sesion.exp * 1000 < Date.now()) throw new Error('caducado'); }
+        } else bytes = deB64(g);               // v1: llave de la contraseña común (cookies actuales)
+      } catch (e) { bytes = null; sesion = null; }
+    }
+    if (g && (!bytes || bytes.length !== 32)) { borrar(); bytes = null; sesion = null; }
+    if (bytes && bytes.length === 32) { llaveBase = aB64(bytes); extras = leerExtras(); }
+    document.querySelectorAll('[data-acceso-gate] [data-acceso-hueco]').forEach(function (h, i) {
+      var f = formulario('acceso-gate-' + i); h.parentNode.replaceChild(f, h); conectar(f);
+    });
+    if (!bytes || !subtle) { marcar(false); resolverListo(false); return; }
+    // sitio especializado + sesión: jamás se enseña el formulario mientras no sepamos si le corresponde (ni un instante)
+    if (esPropio() && sesion && tieneSitio(CFG.sitio) === false) { sinSitio(); resolverListo(false); return; }
+    if (esPropio() && sesion && !(extras && extras.k && extras.k[CFG.sitio])) mostrarComprobando();
+    var apertura = probarLlaves(candidatos(null));
+    if (sesion && CFG.api) {
+      var faltaLista = !(extras && extras.s), faltaLlave = esPropio() && !(extras && extras.k && extras.k[CFG.sitio]);
+      var pedida = (faltaLista || faltaLlave) ? pedirSesion() : null;   // una sola petición, enseguida (también en sitios base, para My progress)
+      if (pedida && !faltaLlave) pedida.catch(function () {});
+      if (faltaLlave) apertura = apertura.catch(function () { return pedida.then(usarSesionRemota); });   // no espera a que falle el descifrado local
+      else apertura = apertura.catch(function (e) {
+        if (!sesion || !CFG.api) throw e;
+        if (esPropio()) mostrarComprobando();
+        return pedirSesion().then(usarSesionRemota);
+      });
+    }
+    var topeUi = setTimeout(function () { if (document.documentElement.classList.contains('acceso-comprobando')) avisoRed(); }, 8000);
+    apertura.then(function () { clearTimeout(topeUi); quitarComprobando(); return entrar(); }).then(comprobarSesion).catch(function (e) {
+      clearTimeout(topeUi);
+      if (e && e.sinSitio) { llave = hkdfBase = null; marcar(false); quitarComprobando(); if (e.falta !== false) sinSitio(); resolverListo(false); return; }
+      if (sesion && (e && (e.red || e.tope))) { llave = hkdfBase = null; marcar(false); avisoRed(); resolverListo(false); return; }   // sesión válida: no se muestra el formulario
       if (!(e && e.red)) borrar();     // sin conexión no se borra la sesión: al volver la red se recupera sola
-      llave = hkdfBase = null; if (!(e && e.red)) sesion = null; marcar(false); resolverListo(false);   // llave rotada sin sesión vigente, o sesión caducada
+      llave = hkdfBase = null; if (!(e && e.red)) sesion = null; quitarComprobando(true); marcar(false); resolverListo(false);
     });
   }
 
