@@ -2,7 +2,8 @@
    y nivel. Se pinta dentro de /mi-progreso/ (contenedor [data-avance]) y solo con sesión por correo/Google.
    Datos: (1) catálogo público de cada sitio (/avance-catalogo.json: temas por nivel + nº de ejercicios), generado al construir el sitio;
           (2) las filas del alumno en «Progreso web», vía EdisonAcceso.avance() (resumen del servidor) o, si no existe, EdisonAcceso.historial().
-   Regla: un tema está «empezado» con ≥ 1 ejercicio terminado y «hecho» con ≥ UMBRAL de sus ejercicios (los extras de «Más práctica» no cuentan). */
+   Regla: un tema está «empezado» con ≥ 1 ejercicio exigido terminado y «hecho» con ≥ UMBRAL de sus ejercicios exigidos.
+   No cuentan: «Más práctica» ni los de hablar / «Dilo tú» / Mini role-play (siguen en el historial de puntajes). */
 (function () {
   'use strict';
   var UMBRAL = 1;                          // fracción de ejercicios del tema para darlo por hecho (1 = todos)
@@ -33,12 +34,20 @@
     return r;
   }
 
-  /* estado de un tema: hechos = ejercicios distintos entre 1 y n; 'hecho' con ≥ UMBRAL, 'ini' con ≥ 1, 'nuevo' sin ninguno */
-  function estadoTema(reg, n) {
+  /* estado de un tema: solo cuentan los números «requeridos» del catálogo (sin hablar). Si no vienen, 1..n como antes. */
+  function requeridosDe(t) {      // t = [slug, n, título, requeridos?]
+    if (t && t[3] && t[3].length) return t[3].map(Number);
+    var n = t && t[1] ? +t[1] : 0, r = [];
+    for (var i = 1; i <= n; i++) r.push(i);
+    return r;
+  }
+  function estadoTema(reg, n, req) {
+    var need = (req && req.length) ? req.map(Number) : [];
+    if (!need.length) { for (var i = 1; i <= n; i++) need.push(i); }
     var h = 0;
-    Object.keys(reg || {}).forEach(function (k) { if (+k >= 1 && +k <= n) h++; });
-    var min = Math.max(1, Math.ceil(UMBRAL * n - 1e-9));
-    return { hechos: h, n: n, estado: h >= min ? 'hecho' : h > 0 ? 'ini' : 'nuevo' };
+    need.forEach(function (num) { if (reg && (reg[num] != null || reg[String(num)] != null)) h++; });
+    var min = Math.max(1, Math.ceil(UMBRAL * need.length - 1e-9));
+    return { hechos: h, n: need.length, estado: h >= min ? 'hecho' : h > 0 ? 'ini' : 'nuevo' };
   }
 
   function pct(a, b) { return b ? Math.round(100 * a / b * 10) / 10 : 0; }
@@ -48,7 +57,7 @@
     cat.grupos.forEach(function (g) {
       var h = 0, ini = 0, lista = '';
       g.temas.forEach(function (t) {
-        var e = estadoTema(resumen[cat.sitio + '|' + t[0]], t[1]);
+        var e = estadoTema(resumen[cat.sitio + '|' + t[0]], t[1], t[3]);
         if (e.estado === 'hecho') h++; else if (e.estado === 'ini') ini++;
         var marca = e.estado === 'hecho' ? '✓' : e.estado === 'ini' ? e.hechos + '/' + e.n : '';
         var txt = e.estado === 'hecho' ? 'done' : e.estado === 'ini' ? 'started: ' + e.hechos + ' of ' + e.n + ' exercises' : 'not started';
@@ -77,7 +86,7 @@
     if (solo) orden = orden.filter(function (s) { return s === actual; });
     var perdidos = ORDEN.filter(function (s) { return !cats[s]; });
     caja.innerHTML = '<h2>Your progress by area</h2>' +
-      '<p class="progreso-nota">A topic is <b class="av-leyenda-h">done</b> when you finish ' + (UMBRAL >= 1 ? 'all' : 'most') + ' of its exercises' + (UMBRAL >= 1 ? '' : ' (' + Math.round(UMBRAL * 100) + ' %)') + ' and <b class="av-leyenda-i">started</b> after the first one. Tap a level to see its topics.</p>' +
+      '<p class="progreso-nota">A topic is <b class="av-leyenda-h">done</b> when you finish ' + (UMBRAL >= 1 ? 'all' : 'most') + ' of its exercises' + (UMBRAL >= 1 ? '' : ' (' + Math.round(UMBRAL * 100) + ' %)') + ' and <b class="av-leyenda-i">started</b> after the first one. Speaking exercises (Dilo tú, Mini role-play) don\'t count. Tap a level to see its topics.</p>' +
       '<div class="av-grid">' + orden.map(function (s) { return pintarSitio(cats[s], resumen, s === actual); }).join('') + '</div>' +
       (perdidos.length && !solo ? '<p class="progreso-nota">Some areas could not be loaded right now. Please try again later.</p>' : '');
   }
@@ -105,5 +114,5 @@
   document.addEventListener('acceso:entrada', arrancar);
   function iniciar() { if (window.EdisonAcceso && window.EdisonAcceso.listo) window.EdisonAcceso.listo.then(arrancar); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  window.AvanceAlumnos = { estadoTema: estadoTema, resumirFilas: resumirFilas, resumirServidor: resumirServidor, UMBRAL: UMBRAL };
+  window.AvanceAlumnos = { estadoTema: estadoTema, requeridosDe: requeridosDe, resumirFilas: resumirFilas, resumirServidor: resumirServidor, UMBRAL: UMBRAL };
 })();
