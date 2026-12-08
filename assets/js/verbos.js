@@ -56,6 +56,50 @@
     setTimeout(function () { btn.classList.remove('sonando'); }, 6000);
   }
 
+/* sonidos-ejercicios v1 */
+  var SON_CLAVE = 'verbos:sonido', sonCtx = null;
+  function sonidoActivo() { try { return localStorage.getItem(SON_CLAVE) !== 'off'; } catch (e) { return true; } }
+  // correcto: arpegio ascendente suave (do–mi–sol–do); incorrecto: dos notas graves y cortas, sin estridencia
+  function sonido(ok) {
+    if (!sonidoActivo()) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      sonCtx = sonCtx || new AC();
+      if (sonCtx.state === 'suspended' && sonCtx.resume) sonCtx.resume();
+      var t0 = sonCtx.currentTime + 0.02, sal = sonCtx.createGain();
+      sal.gain.value = ok ? 0.20 : 0.16; sal.connect(sonCtx.destination);
+      var notas = ok ? [[523.25, 0, 0.32], [659.25, 0.07, 0.32], [783.99, 0.14, 0.34], [1046.5, 0.21, 0.5]]
+                     : [[246.94, 0, 0.2], [196.00, 0.13, 0.34]];
+      notas.forEach(function (n) {
+        [['sine', 1], ['triangle', ok ? 0.25 : 0.35]].forEach(function (capa) {
+          var o = sonCtx.createOscillator(), g = sonCtx.createGain(), t = t0 + n[1];
+          o.type = capa[0]; o.frequency.setValueAtTime(n[0], t);
+          if (!ok) o.frequency.exponentialRampToValueAtTime(n[0] * 0.94, t + n[2]);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(capa[1], t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + n[2]);
+          o.connect(g); g.connect(sal); o.start(t); o.stop(t + n[2] + 0.05);
+        });
+      });
+    } catch (e) {}
+  }
+  function cambiarSonido(b) {
+    var on = !sonidoActivo();
+    try { localStorage.setItem(SON_CLAVE, on ? 'on' : 'off'); } catch (e) {}
+    b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '🔊' : '🔇';
+    b.title = on ? 'Sound effects: on (tap to mute)' : 'Sound effects: off (tap to turn on)';
+    if (on) sonido(true);
+  }
+  // botón 🔊/🔇 junto al título de los ejercicios (se pone cuando aparecen los ejercicios, también tras el login)
+  function crearBotonSonido() {
+    var on = sonidoActivo();
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'son-efectos';
+    b.style.cssText = 'font:inherit;font-size:1.15rem;line-height:1;background:none;border:0;cursor:pointer;min-width:44px;min-height:44px;border-radius:50%;vertical-align:middle;margin-left:.4rem';
+    b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', 'Sound effects');
+    b.title = on ? 'Sound effects: on (tap to mute)' : 'Sound effects: off (tap to turn on)'; b.textContent = on ? '🔊' : '🔇';
+    b.addEventListener('click', function () { cambiarSonido(b); });
+    return b;
+  }
   /* ---------- texto ---------- */
   function norm(s) { return String(s || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase().replace(/[.,;:!?¿¡]+$/, ''); }
   function sinTilde(s) { return norm(s).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
@@ -143,7 +187,7 @@
     caja.appendChild(fila); caja.appendChild(teclado(input));
     var fb = h('p', { class: 'fb', 'aria-live': 'polite', lang: 'en', hidden: '' }); caja.appendChild(fb);
     var intentos = 0, primero = true;
-    function dire(cls, txt) { fb.className = 'fb ' + cls; fb.innerHTML = txt; fb.hidden = false; }
+    function dire(cls, txt) { fb.className = 'fb ' + cls; fb.innerHTML = txt; fb.hidden = false; if (txt !== 'Type your answer first.' && (cls === 'ok' || cls === 'mal' || cls === 'casi')) sonido(cls === 'ok'); }
     function comprobar() {
       var r = evaluar(input.value, q);
       if (r === 'vacio') { dire('casi', 'Type your answer first.'); input.focus(); return; }
@@ -221,8 +265,8 @@
           b.addEventListener('click', function () {
             if (f === q.r) {
               $$('.op', cont).forEach(function (x) { x.disabled = true; }); b.classList.add('correcta'); b.disabled = true; hablar(f);
-              fb.className = 'fb ok'; fb.innerHTML = '✓ <b>¡Muy bien!</b>'; fb.hidden = false; ctl.listo(primero ? 1 : 0, 1, 1100, primero ? null : [q.etiqueta]);
-            } else { primero = false; b.classList.add('incorrecta'); b.disabled = true; fb.className = 'fb mal'; fb.textContent = 'Not that one. Try again.'; fb.hidden = false; }
+              fb.className = 'fb ok'; sonido(true); fb.innerHTML = '✓ <b>¡Muy bien!</b>'; fb.hidden = false; ctl.listo(primero ? 1 : 0, 1, 1100, primero ? null : [q.etiqueta]);
+            } else { primero = false; b.classList.add('incorrecta'); b.disabled = true; fb.className = 'fb mal'; sonido(false); fb.textContent = 'Not that one. Try again.'; fb.hidden = false; }
           });
           cont.appendChild(b);
         });
@@ -254,14 +298,14 @@
             if (!sel) { fb.className = 'fb casi'; fb.textContent = 'First tap a person on the left.'; fb.hidden = false; return; }
             if (sel.__f === g.forma) {
               sel.disabled = true; b.disabled = true; sel.classList.add('hecho'); b.classList.add('hecho'); sel.setAttribute('aria-pressed', 'false'); sel = null; hechos++; hablar(g.forma);
-              fb.className = 'fb ok'; fb.textContent = '✓'; fb.hidden = false;
+              fb.className = 'fb ok'; sonido(true); fb.textContent = '✓'; fb.hidden = false;
               if (hechos === grupos.length) {
                 var fallos = Object.keys(malos); fb.textContent = '✓ ¡Muy bien!';
                 ctl.listo(grupos.length - fallos.length, grupos.length, 1200, fallos.map(function (k) { return q.verbo + ': ' + k; }));
               }
             } else {
               malos[sel.textContent] = 1; b.classList.add('mal'); setTimeout(function () { b.classList.remove('mal'); }, 600);
-              fb.className = 'fb mal'; fb.textContent = 'Not a match. Try another form.'; fb.hidden = false;
+              fb.className = 'fb mal'; sonido(false); fb.textContent = 'Not a match. Try another form.'; fb.hidden = false;
             }
           });
           der.appendChild(h('li', {}, [b]));
@@ -404,6 +448,7 @@
       var x = inp.getAttribute('data-x'), q = { resp: r.f[0], aceptar: r.f.slice(1).concat(r.s || []) }, res = evaluar(x + t, q), est = $('.cj-est', f);
       f.classList.add(res); est.textContent = res === 'ok' ? '✓' : res === 'casi' ? '≈' : '✗'; est.setAttribute('title', res === 'casi' ? 'Almost! Check the accent' : '');
       if (res === 'casi') { est.textContent = '≈ accent'; est.setAttribute('lang', 'en'); }
+      if (sonar) sonido(res === 'ok');
       if (res === 'ok') {
         var buena = r.f.concat(r.s || []).filter(function (b) { return norm(b) === norm(x + t); })[0] || r.f[0], o = $('.cj-oir', f);
         o.setAttribute('data-tts', buena); o.hidden = false; if (sonar) conBoton(o, buena);
@@ -414,6 +459,7 @@
       var n = 0, ok = 0, vac = 0, casi = 0;
       $$('.cj-fila', grid).forEach(function (f) { var r = comprobarFila(f, false); n++; if (r === 'ok') ok++; else if (r === 'vacio') vac++; else if (r === 'casi') casi++; });
       estado.className = 'cj-estado ' + (ok === n ? 'ok' : 'mix');
+      if (!(vac === n)) sonido(ok === n);
       estado.textContent = ok === n ? '🎉 All ' + n + ' correct!' : ok + ' of ' + n + ' correct' + (casi ? ' · ' + casi + ' with an accent to fix' : '') + (vac ? ' · ' + vac + ' empty' : '') + '. Fix the red ones and check again.';
       var mal = $('.cj-fila.mal input, .cj-fila.casi input', grid) || $('.cj-fila:not(.ok) input', grid); if (mal && ok !== n) mal.focus({ preventScroll: true });
     }
@@ -491,6 +537,7 @@
     conjugador();
     var f = { elegir: ejElegir, emparejar: ejEmparejar, escribir: ejEscribir, escuchar: ejEscuchar, completar: ejCompletar, reto: ejReto };
     $$('article.ejercicio').forEach(function (a) { var k = a.getAttribute('data-ej'); if (f[k]) f[k](a); });
+    ['#h-ej', '#h-conj'].forEach(function (s) { var hh = $(s); if (hh && !hh.querySelector('.son-efectos')) hh.appendChild(crearBotonSonido()); });
   }
   /* ---------- portada: marcas de progreso en este navegador ---------- */
   function portada() {
