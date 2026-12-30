@@ -127,14 +127,14 @@
     return d;
   }
 
-  /* ---------- registro de errores para «Progreso web» (máx. 500 chars, JSON válido) ---------- */
+  /* ---------- registro de errores para «Progreso web» (máx. 10000 chars, JSON válido) ---------- */
   function limpiarTxtErr(s, max) {
     var t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
     return max && t.length > max ? t.slice(0, Math.max(1, max - 1)) + '…' : t;
   }
   function formatearErrores(lista, prefijo) {
     try {
-      var MAX = 500;
+      var MAX = 10000;
       var pre = prefijo ? limpiarTxtErr(prefijo) : '';
       var arr = Array.isArray(lista) ? lista.filter(Boolean) : [];
       function obj(it, lim) {
@@ -153,7 +153,7 @@
       var reserva = 150;
       if (pre && pre.length + sep.length + reserva > MAX) pre = limpiarTxtErr(pre, Math.max(24, MAX - sep.length - reserva));
       var base = pre + sep;
-      var niveles = [[90, 50, 50], [65, 40, 40]];
+      var niveles = [[200, 120, 120], [120, 80, 80]];
       for (var k = 0; k < niveles.length; k++) {
         var todo = arr.map(function (it) { return obj(it, niveles[k]); });
         var cand = base + JSON.stringify(todo);
